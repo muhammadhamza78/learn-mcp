@@ -16,7 +16,7 @@ Hours: in class 2 · at home 0 · total 2
 
 | Check | Passed? | What I read |
 | --- | --- | --- |
-| 1. Git and GitHub | Pending: fork and clone done; commit, tag and push still to do | Nothing needed so far |
+| 1. Git and GitHub | Yes | Nothing needed so far |
 | 2. The terminal | Yes | Nothing needed |
 | 3. Reading TypeScript | Yes | Nothing needed |
 | 4. HTTP, JSON and APIs | Yes | Nothing needed |
