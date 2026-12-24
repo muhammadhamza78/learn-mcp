@@ -1,9 +1,9 @@
-Live server: TODO after deploying (the `/mcp` URL)
+Live server: https://learn-mcp-step-03.hamza-mcp78.workers.dev/mcp
 
 # Step 03 notes: Resources and Prompts
 
-Route: TODO
-Hours: in class TODO · at home TODO · total TODO
+Route: On my own
+Hours: in class 0 · at home 5 · total 5
 
 ## What I built and how to run it
 
@@ -11,8 +11,8 @@ This step adds the other two MCP primitives to the Step 02 notes server. The fou
 
 | Feature | What it does |
 | --- | --- |
-| `note://{id}` resources | Each saved note can be attached to a chat. `resources/list` returns 50 notes per page, newest first, and `resources/read` returns one note's text |
-| List-changed notification | Tells clients with an open `subscriptions/listen` stream that a note was created or deleted |
+| `note://{id}` resources | Makes each saved note available for an app to attach. `resources/list` returns 50 notes per page, newest first, and `resources/read` returns one note's text |
+| List-changed notification | Tells clients with an open `subscriptions/listen` stream on the same running copy of the Worker that a note was created or deleted |
 | `summarize_notes` prompt | A ready-made request for a summary, with an optional `tag` |
 
 The notes have no separate tags, so `tag` is the note's category: `call`, `meeting`, `follow_up` or `other`. Any other value is refused.
@@ -30,7 +30,45 @@ Run these commands inside `step-03-resources-and-prompts/`:
 
 ## My decisions
 
-TODO
+- Used a separate Worker and KV namespace for Step 03 to keep it independent from earlier steps.
+- Used MCP Inspector to test resources and the summarize_notes prompt because I could not confirm them in Claude Desktop.
+- Used fake customer data for testing to avoid using real customer information.
+
+## Results
+
+### Automated checks
+
+- All 76 local tests pass: the 44 from Step 02 and 32 new ones for resources, notifications and the prompt. The typecheck and the lint pass too.
+- A scripted check of the deployed server passed. It used one labelled test note and deleted it afterwards. All four tools worked, the `note://{id}` template was listed, `resources/list` and `resources/read` returned the note, and `summarize_notes` worked with no tag and with each of the four categories. The tag `pricing` was refused with error `-32602`.
+- New notes took about 30 seconds to appear in the lists, and a deleted note took about as long to disappear. Workers KV can take up to a minute to update.
+- List-changed notifications were tested only on my computer, not on the deployed server.
+
+### Tests in the apps
+
+| App | What was tested | Result | Evidence |
+| --- | --- | --- | --- |
+| Claude Desktop (Code tab) | `list_notes` and `get_note` through the connector | Worked: the saved note was listed and read in full | `claude.png` |
+| ChatGPT | `list_notes` and `get_note` through the connector | Reported as successful, with the same note and full text | `chatgpt.png` |
+| Claude Desktop | Attaching a note as a resource | Not confirmed: there is no evidence that it worked. Reading the resource was tested only in MCP Inspector, below | None |
+| Claude Desktop | Running `summarize_notes` from a menu | Not confirmed: the prompt was tested only in MCP Inspector, below | None |
+| ChatGPT | Which tools the connector exposes | All four: `list_notes`, `get_note`, `create_note` and `delete_note` | Observed in the app, no screenshot |
+| ChatGPT | Resources and the `note://{id}` template | Not directly exposed, so a note could not be attached as a resource | Observed in the app, no screenshot |
+| ChatGPT | The `summarize_notes` prompt | Not directly exposed, so it could not be picked and run | Observed in the app, no screenshot |
+
+**How ChatGPT shows resources and prompts today (December 2026):** in my test, its connector exposed only the tools. This is a limitation of the ChatGPT connector, not a missing server feature: the same deployed server lists and returns both the resources and the prompt in MCP Inspector and in the scripted check. In ChatGPT the notes can still be reached through `list_notes` and `get_note`, which is why the tools stay.
+
+In the Code tab, Claude was given only the connector's tools, not its resources or prompts. Both app screenshots show the app's written answer, not the raw tool call.
+
+### Fallback tests in MCP Inspector
+
+These are not app tests. The Inspector is a developer tool that talks to the deployed server directly, with no model.
+
+| What was tested | Result | Evidence |
+| --- | --- | --- |
+| Run `summarize_notes` with the tag `meeting` | Returned one `user` message asking for a summary of the `meeting` notes | `inspector-prompt.png` (first half) and `inspector-prompt-2.png` (second half) |
+| Read `note://8201850930608-3fa12750` | Returned the note's text as `text/plain` | `inspector-resource.png` |
+
+The Inspector shows only the prompt's message, not a summary, because there is no model to act on it.
 
 ## Why MCP prompts are rarely used today, and how a skill differs
 
@@ -86,6 +124,6 @@ Practice: TODO
 
 ## Reflection
 
-- What I learned: TODO
-- What was hard, and how I got past it: TODO
-- What I will learn next on my own: TODO
+- What I learned: I learned how MCP resources, resource templates, and prompts work, and how to test them using MCP Inspector.
+- What was hard, and how I got past it: It was difficult to verify resources and prompts in the client apps, so I used MCP Inspector to test them directly.
+- What I will learn next on my own: I will learn more about MCP authentication, security, and how different MCP clients support tools, resources, and prompts.
