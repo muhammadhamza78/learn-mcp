@@ -1,9 +1,16 @@
-import { McpServer } from "@modelcontextprotocol/server";
+import {
+	McpServer,
+	ProtocolError,
+	ProtocolErrorCode,
+	ResourceNotFoundError,
+	ResourceTemplate,
+} from "@modelcontextprotocol/server";
 import { z } from "zod";
 import {
 	DamagedNoteError,
 	createNote,
 	deleteNote,
+	formatNote,
 	getNote,
 	listNotes,
 	listCursorSchema,
@@ -44,9 +51,98 @@ function failed(tool: string, error: unknown, text: string) {
 	return errorResult(text);
 }
 
-// Called once per request, so no two callers ever share a server object.
-export function createServer(): McpServer {
+const NOTE_URI_PREFIX = "note://";
+const NOTE_MIME_TYPE = "text/plain";
+const RESOURCE_PAGE_SIZE = 50;
+
+// A resource has no isError result as a tool does, so a failure is a protocol
+// error. As with `failed`, the technical details only go to the server's log.
+function resourceFailed(method: string, error: unknown, message: string): ProtocolError {
+	console.error(`${method} failed`, error);
+	return new ProtocolError(ProtocolErrorCode.InternalError, message);
+}
+
+// Publishes every note at note://{id}, for the app or the user to attach.
+function registerNoteResources(server: McpServer): void {
+	server.registerResource(
+		"note",
+		// `list` is left out because the SDK's own list drops the cursor, so it
+		// could only ever show the first page. The handler below replaces it.
+		new ResourceTemplate(`${NOTE_URI_PREFIX}{id}`, { list: undefined }),
+		{
+			title: "Customer note",
+			description: "One saved customer note with its full text, by the note's ID.",
+			mimeType: NOTE_MIME_TYPE,
+		},
+		async (uri, variables) => {
+			// The template matches any text, so check that it is one of our IDs.
+			const id = noteIdSchema.safeParse(variables["id"]);
+			if (!id.success) {
+				throw new ResourceNotFoundError(uri.href);
+			}
+			let note: Awaited<ReturnType<typeof getNote>>;
+			try {
+				note = await getNote(id.data);
+			} catch (error) {
+				throw resourceFailed(
+					"resources/read",
+					error,
+					error instanceof DamagedNoteError
+						? "This note exists, but its stored content is damaged and cannot be read."
+						: "This note could not be read. It may still exist, so try again in a moment.",
+				);
+			}
+			if (!note) {
+				throw new ResourceNotFoundError(uri.href);
+			}
+			return {
+				contents: [{ uri: uri.href, mimeType: NOTE_MIME_TYPE, text: formatNote(note) }],
+			};
+		},
+	);
+
+	server.server.setRequestHandler("resources/list", async (request) => {
+		const cursor = listCursorSchema.optional().safeParse(request.params?.cursor);
+		if (!cursor.success) {
+			throw new ProtocolError(
+				ProtocolErrorCode.InvalidParams,
+				"Invalid cursor. List again without a cursor to start from the first page.",
+			);
+		}
+		let page: Awaited<ReturnType<typeof listNotes>>;
+		try {
+			page = await listNotes(RESOURCE_PAGE_SIZE, cursor.data);
+		} catch (error) {
+			throw resourceFailed(
+				"resources/list",
+				error,
+				"The notes could not be listed. Try again in a moment, without a cursor.",
+			);
+		}
+		const { notes, nextCursor, damagedIds } = page;
+		if (damagedIds.length > 0) {
+			console.error("resources/list skipped damaged summaries", damagedIds.join(", "));
+		}
+		return {
+			resources: notes.map((note) => ({
+				uri: NOTE_URI_PREFIX + note.id,
+				name: note.id,
+				title: `${note.customer}: ${note.title}`,
+				description: `Category: ${note.category}. Created: ${note.createdAt}.`,
+				mimeType: NOTE_MIME_TYPE,
+			})),
+			...(nextCursor === undefined ? null : { nextCursor }),
+		};
+	});
+}
+
+// Called once per request, so no two callers ever share a server object. That is
+// also why it is told how to announce a change: this object is gone after its own
+// request and can't reach the streams other clients hold open.
+export function createServer(onNotesChanged: () => void): McpServer {
 	const server = new McpServer({ name: "learn-mcp-step-03", version: "1.0.0" });
+
+	registerNoteResources(server);
 
 	server.registerTool(
 		"list_notes",
@@ -146,16 +242,10 @@ export function createServer(): McpServer {
 			if (!note) {
 				return noteNotFound(id);
 			}
-			const text = [
-				`Title: ${note.title}`,
-				`Customer: ${note.customer}`,
-				`Category: ${note.category}`,
-				`Created: ${note.createdAt}`,
-				`ID: ${note.id}`,
-				"",
-				note.body,
-			].join("\n");
-			return { content: [{ type: "text", text }], structuredContent: { note } };
+			return {
+				content: [{ type: "text", text: formatNote(note) }],
+				structuredContent: { note },
+			};
 		},
 	);
 
@@ -180,6 +270,7 @@ export function createServer(): McpServer {
 					"The note may not have been saved. Wait a minute, then check list_notes before creating it again, so it is not saved twice. If it keeps failing, tell the user that note storage is unavailable.",
 				);
 			}
+			onNotesChanged();
 			return {
 				content: [
 					{ type: "text", text: `Created note ${note.id} for ${note.customer}: ${note.title}` },
@@ -215,6 +306,7 @@ export function createServer(): McpServer {
 			if (!note) {
 				return noteNotFound(id);
 			}
+			onNotesChanged();
 			return {
 				content: [
 					{ type: "text", text: `Deleted note ${note.id} for ${note.customer}: ${note.title}` },

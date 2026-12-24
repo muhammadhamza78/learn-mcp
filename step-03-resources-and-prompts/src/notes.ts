@@ -72,6 +72,19 @@ export function toSummary({ id, customer, title, category, createdAt }: Note): N
 	return { id, customer, title, category, createdAt };
 }
 
+// The get_note tool and the note resource share this, so both give the same text.
+export function formatNote(note: Note): string {
+	return [
+		`Title: ${note.title}`,
+		`Customer: ${note.customer}`,
+		`Category: ${note.category}`,
+		`Created: ${note.createdAt}`,
+		`ID: ${note.id}`,
+		"",
+		note.body,
+	].join("\n");
+}
+
 export async function createNote(input: NewNote): Promise<Note> {
 	const now = new Date();
 	const note: Note = { ...input, id: createNoteId(now.getTime()), createdAt: now.toISOString() };

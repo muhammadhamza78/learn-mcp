@@ -12,7 +12,7 @@ type JsonValue =
 	| undefined
 	| Array<JsonValue>
 	| { [key: string]: JsonValue };
-type JsonObject = Record<string, JsonValue>;
+export type JsonObject = Record<string, JsonValue>;
 
 // Checks the parts of a reply the tests use. Loose objects keep any other fields.
 const replySchema = z.looseObject({
@@ -23,6 +23,10 @@ const replySchema = z.looseObject({
 			content: z.array(z.looseObject({ type: z.string(), text: z.string() })).optional(),
 			structuredContent: z.record(z.string(), z.json()).optional(),
 			tools: z.array(z.looseObject({ name: z.string() })).optional(),
+			resources: z.array(z.looseObject({ uri: z.string() })).optional(),
+			resourceTemplates: z.array(z.looseObject({ uriTemplate: z.string() })).optional(),
+			contents: z.array(z.looseObject({ uri: z.string(), text: z.string() })).optional(),
+			nextCursor: z.string().optional(),
 		})
 		.optional(),
 	error: z.looseObject({ code: z.number(), message: z.string() }).optional(),
@@ -30,13 +34,13 @@ const replySchema = z.looseObject({
 
 export type McpReply = z.infer<typeof replySchema>;
 
-// Sends one MCP request to the Worker, the way a client such as Claude would.
-// There is no session: every request says which protocol version it speaks.
-export async function mcpRequest(
+// Builds one MCP request, the way a client such as Claude would. There is no
+// session: every request says which protocol version it speaks.
+export function buildRequest(
 	id: number,
 	method: string,
 	params: JsonObject = {},
-): Promise<McpReply> {
+): Request<unknown, IncomingRequestCfProperties> {
 	const headers = new Headers({
 		"Content-Type": "application/json",
 		Accept: "application/json, text/event-stream",
@@ -44,11 +48,13 @@ export async function mcpRequest(
 		"MCP-Protocol-Version": PROTOCOL_VERSION,
 		"Mcp-Method": method,
 	});
-	if (typeof params["name"] === "string") {
-		headers.set("Mcp-Name", params["name"]);
+	// The header repeats what the request is about: a tool's name or a resource's URI.
+	const target = method === "resources/read" ? params["uri"] : params["name"];
+	if (typeof target === "string") {
+		headers.set("Mcp-Name", target);
 	}
 
-	const response = await exports.default.fetch("http://localhost/mcp", {
+	return new Request<unknown, IncomingRequestCfProperties>("http://localhost/mcp", {
 		method: "POST",
 		headers,
 		body: JSON.stringify({
@@ -65,7 +71,9 @@ export async function mcpRequest(
 			},
 		}),
 	});
+}
 
+export async function readReply(response: Response): Promise<McpReply> {
 	// The server may answer as plain JSON or as an event stream ("data: {...}").
 	const body = await response.text();
 	const lastEvent = body
@@ -73,6 +81,15 @@ export async function mcpRequest(
 		.filter((line) => line.startsWith("data:"))
 		.at(-1);
 	return replySchema.parse(JSON.parse(lastEvent ? lastEvent.slice("data:".length) : body));
+}
+
+// Sends one MCP request to the Worker and waits for its reply.
+export async function mcpRequest(
+	id: number,
+	method: string,
+	params: JsonObject = {},
+): Promise<McpReply> {
+	return readReply(await exports.default.fetch(buildRequest(id, method, params)));
 }
 
 export function callTool(id: number, name: string, args: JsonObject): Promise<McpReply> {
