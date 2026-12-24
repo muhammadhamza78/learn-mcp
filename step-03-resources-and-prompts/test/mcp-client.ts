@@ -26,6 +26,15 @@ const replySchema = z.looseObject({
 			resources: z.array(z.looseObject({ uri: z.string() })).optional(),
 			resourceTemplates: z.array(z.looseObject({ uriTemplate: z.string() })).optional(),
 			contents: z.array(z.looseObject({ uri: z.string(), text: z.string() })).optional(),
+			prompts: z.array(z.looseObject({ name: z.string() })).optional(),
+			messages: z
+				.array(
+					z.looseObject({
+						role: z.string(),
+						content: z.looseObject({ type: z.string(), text: z.string() }),
+					}),
+				)
+				.optional(),
 			nextCursor: z.string().optional(),
 		})
 		.optional(),

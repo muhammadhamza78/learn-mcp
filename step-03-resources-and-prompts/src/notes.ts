@@ -21,6 +21,10 @@ export const noteIdSchema = z
 		"Must be a note ID such as 8233475512345-9f2c41ab. Use list_notes to find valid IDs",
 	);
 
+// create_note and the summarize_notes prompt share this, so a tag is always a
+// category a note can have.
+export const noteCategorySchema = z.enum(["call", "meeting", "follow_up", "other"]);
+
 export const newNoteSchema = z.object({
 	customer: singleLine(60).describe(
 		"The customer account the note is about, for example Karachi Foods",
@@ -29,8 +33,7 @@ export const newNoteSchema = z.object({
 		"A short, one-line summary, for example Wants a price list Friday",
 	),
 	body: z.string().trim().min(1).max(4000).describe("The full text of the note"),
-	category: z
-		.enum(["call", "meeting", "follow_up", "other"])
+	category: noteCategorySchema
 		.default("other")
 		.describe(
 			"What the note records: a phone call, a meeting, something still to do (follow_up), or other",
